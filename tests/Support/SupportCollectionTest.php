@@ -4564,6 +4564,12 @@ final class SupportCollectionTest extends TestCase
         $this->assertEquals(5, $c->before(function ($value): bool {
             return ! is_numeric($value);
         }));
+
+        $c = new $collection([1 => 'one', '01' => 'zero-one', 2 => 'two']);
+        $this->assertSame('one', $c->before('zero-one'));
+
+        $c = new $collection(['01' => 'zero-one', 1 => 'one', 2 => 'two']);
+        $this->assertSame('zero-one', $c->before('one'));
     }
 
     #[DataProvider('collectionClassProvider')]
@@ -4626,6 +4632,12 @@ final class SupportCollectionTest extends TestCase
         $this->assertSame('laravel', $c->after(function ($value): bool {
             return ! is_numeric($value);
         }));
+
+        $c = new $collection([1 => 'one', '01' => 'zero-one', 2 => 'two']);
+        $this->assertSame('two', $c->after('zero-one'));
+
+        $c = new $collection(['01' => 'zero-one', 1 => 'one', 2 => 'two']);
+        $this->assertSame('one', $c->after('zero-one'));
     }
 
     #[DataProvider('collectionClassProvider')]

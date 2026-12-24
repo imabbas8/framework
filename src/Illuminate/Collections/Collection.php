@@ -1258,7 +1258,7 @@ class Collection implements ArrayAccess, CanBeEscapedWhenCastToString, Enumerabl
             return null;
         }
 
-        $position = ($keys = $this->keys())->search($key);
+        $position = ($keys = $this->keys())->search($key, true);
 
         if ($position === 0) {
             return null;
@@ -1282,7 +1282,7 @@ class Collection implements ArrayAccess, CanBeEscapedWhenCastToString, Enumerabl
             return null;
         }
 
-        $position = ($keys = $this->keys())->search($key);
+        $position = ($keys = $this->keys())->search($key, true);
 
         if ($position === $keys->count() - 1) {
             return null;
