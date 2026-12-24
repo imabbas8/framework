@@ -179,7 +179,7 @@ final class CacheFileStoreTest extends TestCase
         $store->expects($this->once())
             ->method('getPayload')
             ->with($key)
-            ->willReturn(['data' => $content, 'expiration' => $now->clone()->addSeconds($ttl)->getTimestamp()]);
+            ->willReturn(['data' => $content, 'time' => $ttl]);
         $files->expects($this->once())
             ->method('put')
             ->with(
@@ -190,6 +190,17 @@ final class CacheFileStoreTest extends TestCase
             ->willReturn(1);
 
         $this->assertTrue($store->touch($key, $ttl));
+    }
+
+    public function testTouchExtendsTtlForNullValue(): void
+    {
+        $store = new FileStore(new Filesystem, self::$tempDir);
+
+        $store->put('foo', null, 60);
+
+        $this->assertTrue($store->touch('foo', 120));
+        $this->assertNull($store->get('foo'));
+        $this->assertFalse($store->touch('missing', 120));
     }
 
     #[AllowMockObjectsWithoutExpectations]

@@ -314,7 +314,7 @@ class FileStore implements CanFlushLocks, LockProvider, Store
     {
         $payload = $this->getPayload($this->getPrefix().$key);
 
-        if (is_null($payload['data'])) {
+        if (is_null($payload['time'] ?? null)) {
             return false;
         }
 
