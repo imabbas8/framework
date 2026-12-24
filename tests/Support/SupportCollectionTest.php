@@ -5500,6 +5500,18 @@ final class SupportCollectionTest extends TestCase
             (object) ['foo' => 0.7],
         ]);
         $this->assertSame([0.7], $data->mode('foo'));
+
+        $data = new $collection([1.0, 1.0, 2]);
+        $this->assertSame([1.0], $data->mode());
+
+        $data = new $collection([1, 1, 1.0, 1.0, 1.0]);
+        $this->assertSame([1.0], $data->mode());
+
+        $data = new $collection(['1.5', '1.5', 1.5, 1.5, 1.5]);
+        $this->assertSame([1.5], $data->mode());
+
+        $data = new $collection([1.00000000000001, 1.00000000000001, 1.00000000000002, 1.00000000000002, 1.00000000000002]);
+        $this->assertSame([1.00000000000002], $data->mode());
     }
 
     #[DataProvider('collectionClassProvider')]

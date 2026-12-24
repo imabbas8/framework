@@ -154,7 +154,7 @@ class Collection implements ArrayAccess, CanBeEscapedWhenCastToString, Enumerabl
 
         $collection->each(function ($value) use ($counts, &$floats): void {
             if (is_float($value)) {
-                $floats[$key = (string) $value] = $value;
+                $floats[$key = serialize($value)] = $value;
             } else {
                 $key = $value;
             }
