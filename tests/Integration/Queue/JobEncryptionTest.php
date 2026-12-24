@@ -11,7 +11,9 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Notifications\Notification;
+use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
@@ -35,6 +37,7 @@ final class JobEncryptionTest extends DatabaseTestCase
     protected function tearDown(): void
     {
         JobEncryptionTestEncryptedJob::$ran = false;
+        JobEncryptionTestEncryptedJob::$hiddenToken = null;
         JobEncryptionTestNonEncryptedJob::$ran = false;
 
         parent::tearDown();
@@ -80,6 +83,28 @@ final class JobEncryptionTest extends DatabaseTestCase
         $this->assertTrue(JobEncryptionTestNonEncryptedJob::$ran);
     }
 
+    public function testHiddenLogContextIsNotStoredInPlainTextForEncryptedJob(): void
+    {
+        Context::addHidden('token', 'hidden-secret-token');
+
+        Bus::dispatch(new JobEncryptionTestEncryptedJob);
+
+        $this->assertStringNotContainsString(
+            'hidden-secret-token',
+            DB::table('jobs')->first()->payload
+        );
+
+        Context::flush();
+
+        $job = Queue::pop();
+
+        event(new JobProcessing('database', $job));
+
+        $job->fire();
+
+        $this->assertSame('hidden-secret-token', JobEncryptionTestEncryptedJob::$hiddenToken);
+    }
+
     public function testEncryptedBroadcastEventPayloadIsStoredEncrypted(): void
     {
         event(new JobEncryptionTestEncryptedBroadcastEvent);
@@ -105,9 +130,16 @@ class JobEncryptionTestEncryptedJob implements ShouldQueue, ShouldBeEncrypted
 
     public static $ran = false;
 
+    public static $hiddenToken = null;
+
+    public function __construct(public $token = null)
+    {
+    }
+
     public function handle(): void
     {
         static::$ran = true;
+        static::$hiddenToken = Context::getHidden('token');
     }
 }
 

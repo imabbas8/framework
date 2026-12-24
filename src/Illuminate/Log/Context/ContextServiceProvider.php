@@ -2,12 +2,15 @@
 
 namespace Illuminate\Log\Context;
 
+use Illuminate\Contracts\Encryption\Encrypter;
 use Illuminate\Contracts\Log\ContextLogProcessor as ContextLogProcessorContract;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Queue\Queue;
 use Illuminate\Support\Env;
 use Illuminate\Support\Facades\Context;
 use Illuminate\Support\ServiceProvider;
+
+use function is_string;
 
 class ContextServiceProvider extends ServiceProvider
 {
@@ -51,8 +54,14 @@ class ContextServiceProvider extends ServiceProvider
         });
 
         $this->app['events']->listen(function (JobProcessing $event): void {
+            $context = $event->job->payload()['illuminate:log:context'] ?? null;
+
+            if (is_string($context)) {
+                $context = $this->app->make(Encrypter::class)->decrypt($context);
+            }
+
             /** @phpstan-ignore staticMethod.notFound */
-            Context::hydrate($event->job->payload()['illuminate:log:context'] ?? null);
+            Context::hydrate($context);
         });
     }
 }

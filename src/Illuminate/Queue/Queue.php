@@ -201,10 +201,18 @@ abstract class Queue
             'createdAt' => Carbon::now()->getTimestamp(),
         ]);
 
+        $shouldBeEncrypted = $this->jobShouldBeEncrypted($job)
+            && isset($this->container) && $this->container->bound(Encrypter::class);
+
         try {
-            $command = $this->jobShouldBeEncrypted($job) && $this->container->bound(Encrypter::class)
+            $command = $shouldBeEncrypted
                 ? $this->container[Encrypter::class]->encrypt(serialize(clone $job))
                 : serialize(clone $job);
+
+            if ($shouldBeEncrypted && isset($payload['illuminate:log:context'])) {
+                $payload['illuminate:log:context'] = $this->container[Encrypter::class]
+                    ->encrypt($payload['illuminate:log:context']);
+            }
         } catch (Throwable $e) {
             throw new RuntimeException(
                 sprintf('Failed to serialize job of type [%s]: %s', $job::class, $e->getMessage()),
