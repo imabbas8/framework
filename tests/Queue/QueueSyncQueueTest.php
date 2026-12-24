@@ -3,9 +3,11 @@
 namespace Illuminate\Tests\Queue;
 
 use Exception;
+use Illuminate\Bus\Queueable;
 use Illuminate\Container\Container;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Contracts\Queue\QueueableEntity;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Contracts\Queue\ShouldQueueAfterCommit;
@@ -20,6 +22,7 @@ use JMac\Testing\Double;
 use JMac\Testing\Integrations\PHPUnit\VerifiesDoubles;
 use LogicException;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 
 use function func_get_args;
 
@@ -132,6 +135,17 @@ final class QueueSyncQueueTest extends TestCase
         } catch (LogicException $e) {
             $this->assertSame('extraValue', $e->getMessage());
         }
+    }
+
+    public function testEncryptedJobFailsWithoutAnEncrypter()
+    {
+        $sync = new SyncQueue;
+        $sync->setContainer(new Container);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('without an encrypter bound in the container');
+
+        $sync->push(new SyncQueueEncryptedJob());
     }
 
     public function testItAddsATransactionCallbackForAfterCommitJobs()
@@ -298,6 +312,15 @@ class SyncQueueAfterCommitUniqueJob implements ShouldBeUnique
 class SyncQueueAfterCommitInterfaceUniqueJob implements ShouldBeUnique, ShouldQueueAfterCommit
 {
     use InteractsWithQueue;
+
+    public function handle()
+    {
+    }
+}
+
+class SyncQueueEncryptedJob implements ShouldQueue, ShouldBeEncrypted
+{
+    use Queueable;
 
     public function handle()
     {
