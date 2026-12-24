@@ -103,6 +103,17 @@ final class SupportArrTest extends TestCase
         Arr::push($array, null, 'Taylor');
         $this->assertEquals(['Chris', 'Nuno', 'Taylor'], $array);
 
+        $array = ['office' => ['furniture' => ['Desk']], 'other' => true];
+
+        $this->assertSame(
+            ['office' => ['furniture' => ['Desk', 'Chair']], 'other' => true],
+            Arr::push($array, 'office.furniture', 'Chair')
+        );
+        $this->assertSame(
+            ['office' => ['furniture' => ['Desk', 'Chair']], 'other' => true, 'Taylor'],
+            Arr::push($array, null, 'Taylor')
+        );
+
         $this->expectExceptionObject(new InvalidArgumentException('Array value for key [foo.bar] must be an array, boolean found.'));
 
         $array = ['foo' => ['bar' => false]];
@@ -118,6 +129,11 @@ final class SupportArrTest extends TestCase
 
         $this->assertSame($array, Arr::push($array, 'missing', 'first'));
         $this->assertSame(['first'], $array['missing']);
+
+        $array = new ArrayObject(['office' => ['furniture' => ['php']]]);
+
+        $this->assertSame($array, Arr::push($array, 'office.furniture', 'laravel'));
+        $this->assertSame(['php', 'laravel'], $array['office']['furniture']);
     }
 
     public function testCollapse(): void
