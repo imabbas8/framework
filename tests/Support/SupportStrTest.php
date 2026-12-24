@@ -363,6 +363,10 @@ final class SupportStrTest extends TestCase
         $this->assertSame('...cle description', Str::excerpt('The article description', 'description', ['radius' => 4]));
         $this->assertSame('T...', Str::excerpt('The article description', 'T', ['radius' => 0]));
         $this->assertSame('What i?', Str::excerpt('What is the article?', 'What', ['radius' => 2, 'omission' => '?']));
+        $this->assertSame("first line\nsecond beautiful morning", Str::excerpt("first line\nsecond beautiful morning", 'beautiful'));
+        $this->assertSame("beautiful morning\nsecond line", Str::excerpt("beautiful morning\nsecond line", 'beautiful'));
+        $this->assertSame("first beautiful\nmorning last", Str::excerpt("first beautiful\nmorning last", "beautiful\nmorning"));
+        $this->assertNull(Str::excerpt("first line\nsecond line", 'beautiful'));
 
         $this->assertSame('...ö - 二 sān 大åè...', Str::excerpt('åèö - 二 sān 大åèö', '二 sān', ['radius' => 4]));
         $this->assertSame('åèö - 二...', Str::excerpt('åèö - 二 sān 大åèö', 'åèö', ['radius' => 4]));
