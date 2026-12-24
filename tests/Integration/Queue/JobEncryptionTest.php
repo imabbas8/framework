@@ -35,6 +35,7 @@ final class JobEncryptionTest extends DatabaseTestCase
     protected function tearDown(): void
     {
         JobEncryptionTestEncryptedJob::$ran = false;
+        JobEncryptionTestEncryptedJob::$receivedToken = null;
         JobEncryptionTestNonEncryptedJob::$ran = false;
 
         parent::tearDown();
@@ -80,6 +81,29 @@ final class JobEncryptionTest extends DatabaseTestCase
         $this->assertTrue(JobEncryptionTestNonEncryptedJob::$ran);
     }
 
+    public function testChainedEncryptedJobIsNotStoredInPlainTextInPlainParentPayload(): void
+    {
+        Bus::dispatch(
+            (new JobEncryptionTestNonEncryptedJob)
+                ->chain([new JobEncryptionTestEncryptedJob('chained-secret-token')])
+        );
+
+        $this->assertStringNotContainsString(
+            'chained-secret-token',
+            DB::table('jobs')->first()->payload
+        );
+
+        Queue::pop()->fire();
+
+        $this->assertTrue(JobEncryptionTestNonEncryptedJob::$ran);
+        $this->assertSame(1, DB::table('jobs')->count());
+
+        Queue::pop()->fire();
+
+        $this->assertTrue(JobEncryptionTestEncryptedJob::$ran);
+        $this->assertSame('chained-secret-token', JobEncryptionTestEncryptedJob::$receivedToken);
+    }
+
     public function testEncryptedBroadcastEventPayloadIsStoredEncrypted(): void
     {
         event(new JobEncryptionTestEncryptedBroadcastEvent);
@@ -105,9 +129,16 @@ class JobEncryptionTestEncryptedJob implements ShouldQueue, ShouldBeEncrypted
 
     public static $ran = false;
 
+    public static $receivedToken = null;
+
+    public function __construct(public $token = null)
+    {
+    }
+
     public function handle(): void
     {
         static::$ran = true;
+        static::$receivedToken = $this->token;
     }
 }
 

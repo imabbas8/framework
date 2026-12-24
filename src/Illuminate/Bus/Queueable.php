@@ -3,6 +3,9 @@
 namespace Illuminate\Bus;
 
 use Closure;
+use Illuminate\Container\Container;
+use Illuminate\Contracts\Encryption\Encrypter;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Queue\CallQueuedClosure;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
@@ -13,6 +16,8 @@ use RuntimeException;
 use function Illuminate\Support\enum_value;
 use function is_array;
 use function is_object;
+use function sprintf;
+use function str_starts_with;
 
 trait Queueable
 {
@@ -328,7 +333,101 @@ trait Queueable
             $job = CallQueuedClosure::create($job);
         }
 
-        return serialize($job);
+        $serialized = serialize($job);
+
+        if (! $this->chainedJobShouldBeEncrypted($job)) {
+            return $serialized;
+        }
+
+        $container = Container::getInstance();
+
+        if (! $container->bound(Encrypter::class)) {
+            throw new RuntimeException(
+                sprintf('Unable to encrypt chained job of type [%s] without an encrypter bound in the container.', $job::class)
+            );
+        }
+
+        return $container->make(Encrypter::class)->encrypt($serialized);
+    }
+
+    /**
+     * Determine if the given chained job should be encrypted.
+     *
+     * @param  mixed  $job
+     * @return bool
+     */
+    protected function chainedJobShouldBeEncrypted($job)
+    {
+        if ($job instanceof ShouldBeEncrypted || (isset($job->shouldBeEncrypted) && $job->shouldBeEncrypted)) {
+            return true;
+        }
+
+        if ($job instanceof ChainedBatch) {
+            foreach ($job->jobs as $batchedJob) {
+                if ($this->batchedJobShouldBeEncrypted($batchedJob)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Determine if any job within the given batched job should be encrypted.
+     *
+     * @param  mixed  $job
+     * @return bool
+     */
+    protected function batchedJobShouldBeEncrypted($job)
+    {
+        if (is_array($job) || $job instanceof Collection) {
+            foreach ($job as $nestedJob) {
+                if ($this->batchedJobShouldBeEncrypted($nestedJob)) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        return is_object($job) && $this->chainedJobShouldBeEncrypted($job);
+    }
+
+    /**
+     * Decrypt the given chained job if it was encrypted.
+     *
+     * @param  string  $job
+     * @return string
+     *
+     * @throws \RuntimeException
+     */
+    protected function decryptChainedJob($job)
+    {
+        if (str_starts_with($job, 'O:')) {
+            return $job;
+        }
+
+        $container = Container::getInstance();
+
+        if (! $container->bound(Encrypter::class)) {
+            throw new RuntimeException(
+                'Unable to decrypt chained job without an encrypter bound in the container.'
+            );
+        }
+
+        return $container->make(Encrypter::class)->decrypt($job);
+    }
+
+    /**
+     * Unserialize the given chained job, decrypting it first if necessary.
+     *
+     * @param  string  $job
+     * @return mixed
+     */
+    protected function unserializeChainedJob($job)
+    {
+        return unserialize($this->decryptChainedJob($job));
     }
 
     /**
@@ -339,7 +438,7 @@ trait Queueable
     public function dispatchNextJobInChain()
     {
         if (is_array($this->chained) && $this->chained !== []) {
-            dispatch(tap(unserialize(array_shift($this->chained)), function ($next): void {
+            dispatch(tap($this->unserializeChainedJob(array_shift($this->chained)), function ($next): void {
                 $next->chained = $this->chained;
 
                 $next->onConnection($next->connection ?: $this->chainConnection);
@@ -380,13 +479,14 @@ trait Queueable
 
         if ((new Collection($expectedChain))->contains(fn ($job) => is_object($job))) {
             $expectedChain = (new Collection($expectedChain))->map(fn ($job) => serialize($job))->all();
+            $chain = (new Collection($this->chained))->map(fn ($job) => $this->decryptChainedJob($job))->all();
         } else {
-            $chain = (new Collection($this->chained))->map(fn ($job) => unserialize($job)::class)->all();
+            $chain = (new Collection($this->chained))->map(fn ($job) => $this->unserializeChainedJob($job)::class)->all();
         }
 
         PHPUnit::assertSame(
             $expectedChain,
-            $chain ?? $this->chained,
+            $chain,
             'The job does not have the expected chain.'
         );
     }

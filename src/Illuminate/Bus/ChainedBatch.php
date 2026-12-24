@@ -109,7 +109,7 @@ class ChainedBatch implements ShouldQueue
     protected function attachRemainderOfChainToEndOfBatch(PendingBatch $batch)
     {
         if (is_array($this->chained) && $this->chained !== []) {
-            $next = unserialize(array_shift($this->chained));
+            $next = $this->unserializeChainedJob(array_shift($this->chained));
 
             $next->chained = $this->chained;
 

@@ -22,7 +22,7 @@ use function sprintf;
 
 class BusFake implements Fake, QueueingDispatcher
 {
-    use MatchesProperties, ReflectsClosures;
+    use DecryptsChainedJobs, MatchesProperties, ReflectsClosures;
 
     /**
      * The original Bus dispatcher implementation.
@@ -456,7 +456,7 @@ class BusFake implements Fake, QueueingDispatcher
 
                 foreach ($job->chained as $index => $serializedChainedJob) {
                     if ($chain[$index] instanceof ChainedBatchTruthTest) {
-                        $chainedBatch = unserialize($serializedChainedJob);
+                        $chainedBatch = $this->unserializeChainedJob($serializedChainedJob);
 
                         if (! $chainedBatch instanceof ChainedBatch ||
                             ! $chain[$index]($chainedBatch->toPendingBatch())) {
@@ -465,7 +465,7 @@ class BusFake implements Fake, QueueingDispatcher
                     } elseif ($chain[$index] instanceof Closure) {
                         [$expectedType, $callback] = [$this->firstClosureParameterType($chain[$index]), $chain[$index]];
 
-                        $chainedJob = unserialize($serializedChainedJob);
+                        $chainedJob = $this->unserializeChainedJob($serializedChainedJob);
 
                         if (! $chainedJob instanceof $expectedType) {
                             throw new RuntimeException('The chained job was expected to be of type '.$expectedType.', '.$chainedJob::class.' chained.');
@@ -475,10 +475,10 @@ class BusFake implements Fake, QueueingDispatcher
                             return false;
                         }
                     } elseif (is_string($chain[$index])) {
-                        if ($chain[$index] != unserialize($serializedChainedJob)::class) {
+                        if ($chain[$index] != $this->unserializeChainedJob($serializedChainedJob)::class) {
                             return false;
                         }
-                    } elseif (serialize($chain[$index]) != $serializedChainedJob) {
+                    } elseif (serialize($chain[$index]) != $this->decryptChainedJob($serializedChainedJob)) {
                         return false;
                     }
                 }

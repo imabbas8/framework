@@ -31,7 +31,7 @@ use function sprintf;
  */
 class QueueFake extends QueueManager implements Fake, Queue
 {
-    use MatchesProperties, ReadsQueueAttributes, ReflectsClosures;
+    use DecryptsChainedJobs, MatchesProperties, ReadsQueueAttributes, ReflectsClosures;
 
     /**
      * The original queue manager.
@@ -274,7 +274,7 @@ class QueueFake extends QueueManager implements Fake, Queue
         $chain = (new Collection($expectedChain))->map(fn ($job) => serialize($job))->all();
 
         PHPUnit::assertTrue(
-            $this->pushed($job, $callback)->contains(fn ($job): bool => $job->chained == $chain),
+            $this->pushed($job, $callback)->contains(fn ($job): bool => (new Collection($job->chained))->map(fn ($chainedJob) => $this->decryptChainedJob($chainedJob))->all() == $chain),
             'The expected chain was not pushed.'
         );
     }
@@ -291,7 +291,7 @@ class QueueFake extends QueueManager implements Fake, Queue
     {
         $matching = $this->pushed($job, $callback)->contains(function ($pushedJob) use ($expectedChain): bool {
             return (new Collection($pushedJob->chained))->map(function ($job) {
-                return unserialize($job)::class;
+                return $this->unserializeChainedJob($job)::class;
             })->all() === $expectedChain;
         });
 
