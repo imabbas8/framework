@@ -11,7 +11,6 @@ use RuntimeException;
 
 use function array_slice;
 use function count;
-use function in_array;
 use function is_null;
 use function is_string;
 
@@ -181,45 +180,104 @@ class Env
         $prefix = explode('_', $key)[0].'_';
         $lastPrefixIndex = -1;
 
-        $shouldQuote = preg_match('/^[a-zA-Z0-9]+$/', $value) === 0;
+        $shouldQuote = is_string($value) && preg_match('/^[a-zA-Z0-9]+$/', $value) === 0;
 
-        $lineToAddVariations = [
-            $key.'='.(is_string($value) ? self::prepareQuotedValue($value) : $value),
-            $key.'='.$value,
-        ];
+        $formattedValue = match (true) {
+            $value === '' => '',
+            $shouldQuote => self::prepareQuotedValue($value),
+            default => (string) $value,
+        };
 
-        $lineToAdd = $shouldQuote ? $lineToAddVariations[0] : $lineToAddVariations[1];
+        $lineToAdd = $key.'='.$formattedValue;
 
-        if ($value === '') {
-            $lineToAdd = $key.'=';
+        $existing = [];
+
+        for ($index = 0; $index < count($envLines); $index++) {
+            $definition = self::parseEnvLine($envLines[$index]);
+
+            if ($definition === null) {
+                continue;
+            }
+
+            // A double-quoted value may span multiple lines. The lines it
+            // spans are part of its value, not definitions of their own, so
+            // they must be skipped when looking for existing variables...
+            $endIndex = $index;
+            $trimmedValue = $definition['value'] === null ? '' : ltrim($definition['value']);
+
+            if (str_starts_with($trimmedValue, '"')
+                && ! self::containsUnescapedDoubleQuote($trimmedValue, 1)) {
+                while ($endIndex + 1 < count($envLines)) {
+                    $endIndex++;
+
+                    if (self::containsUnescapedDoubleQuote($envLines[$endIndex])) {
+                        break;
+                    }
+                }
+            }
+
+            if (str_starts_with($definition['name'], $prefix)) {
+                $lastPrefixIndex = $endIndex;
+            }
+
+            if ($definition['name'] === $key) {
+                $existing[] = [
+                    'start' => $index,
+                    'end' => $endIndex,
+                    'prefix' => $definition['prefix'],
+                    'value' => $definition['value'],
+                    'empty' => $definition['value'] === null
+                        || preg_match('/^(?:""|\'\')?\s*(?:#.*)?$/', trim($definition['value'])) === 1,
+                ];
+            }
+
+            $index = $endIndex;
         }
 
-        foreach ($envLines as $index => $line) {
-            if (str_starts_with($line, $prefix)) {
-                $lastPrefixIndex = $index;
-            }
-
-            if (in_array($line, $lineToAddVariations)) {
-                // This exact line already exists, so we don't need to add it again.
+        if ($existing !== []) {
+            // Without overwriting, an existing non-empty value (in any of
+            // its definitions) is left untouched. Empty definitions are
+            // placeholders that may be filled...
+            if (! $overwrite && array_filter($existing, fn ($definition) => ! $definition['empty']) !== []) {
                 return $envLines;
             }
 
-            if ($line === $key.'=') {
-                // If the value is empty, we can replace it with the new value.
-                $envLines[$index] = $lineToAdd;
-
+            if (count($existing) === 1
+                && $existing[0]['value'] !== null
+                && trim($existing[0]['value']) === $formattedValue) {
                 return $envLines;
             }
 
-            if (str_starts_with($line, $key.'=')) {
-                if (! $overwrite) {
-                    return $envLines;
+            // Replace the first definition, preserving its "export" prefix
+            // and spacing, and remove any duplicate definitions so a stale
+            // value cannot win when the file is loaded again...
+            $result = [];
+            $replaced = false;
+
+            for ($index = 0; $index < count($envLines); $index++) {
+                $duplicate = null;
+
+                foreach ($existing as $definition) {
+                    if ($definition['start'] === $index) {
+                        $duplicate = $definition;
+                        break;
+                    }
                 }
 
-                $envLines[$index] = $lineToAdd;
+                if ($duplicate === null) {
+                    $result[] = $envLines[$index];
+                    continue;
+                }
 
-                return $envLines;
+                if (! $replaced) {
+                    $result[] = $duplicate['prefix'].$formattedValue;
+                    $replaced = true;
+                }
+
+                $index = $duplicate['end'];
             }
+
+            return $result;
         }
 
         if ($lastPrefixIndex === -1) {
@@ -271,15 +329,71 @@ class Env
     }
 
     /**
-     * Wrap a string in quotes, choosing double or single quotes.
+     * Parse a line of the environment file into a variable definition.
+     *
+     * Recognises the forms phpdotenv accepts, such as "export KEY=value",
+     * "KEY = value" and quoted names. Returns null for comments, blank
+     * lines and anything else that does not define a variable.
+     *
+     * @return array{name: string, prefix: string, value: string|null}|null
+     */
+    protected static function parseEnvLine(string $line): ?array
+    {
+        if (preg_match('/^(\s*(?:export\s+)?)(["\']?)([^\s=\'\"]+)\2(\s*)(?:=(\s*)(.*))?$/', $line, $matches, PREG_UNMATCHED_AS_NULL) !== 1) {
+            return null;
+        }
+
+        [, $leading, $quote, $name, $beforeEquals, $afterEquals, $value] = $matches;
+
+        return [
+            'name' => $name,
+            'prefix' => $value === null
+                ? $leading.$quote.$name.$quote.'='
+                : $leading.$quote.$name.$quote.$beforeEquals.'='.$afterEquals,
+            'value' => $value,
+        ];
+    }
+
+    /**
+     * Determine if the given string contains an unescaped double quote.
+     */
+    protected static function containsUnescapedDoubleQuote(string $value, int $offset = 0): bool
+    {
+        for ($index = $offset; $index < strlen($value); $index++) {
+            if ($value[$index] === '\\') {
+                $index++;
+            } elseif ($value[$index] === '"') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Wrap a string in double quotes, escaping it for the environment file.
+     *
+     * Single-quoted values have no escape sequences in phpdotenv, so a value
+     * containing both quote characters cannot be represented with them.
+     * Double-quoted values support the escapes used here, including "\$",
+     * which prevents "${VAR}" interpolation when the file is loaded. Other
+     * control characters have no phpdotenv escape sequence and are left
+     * as-is rather than written as an invalid escape.
      *
      * @return string
      */
     protected static function prepareQuotedValue(string $input)
     {
-        return str_contains($input, '"')
-            ? "'".self::addSlashesExceptFor($input, ['"'])."'"
-            : '"'.self::addSlashesExceptFor($input, ["'"]).'"';
+        return '"'.strtr($input, [
+            '\\' => '\\\\',
+            '"' => '\\"',
+            '$' => '\\$',
+            "\n" => '\\n',
+            "\r" => '\\r',
+            "\t" => '\\t',
+            "\v" => '\\v',
+            "\f" => '\\f',
+        ]).'"';
     }
 
     /**

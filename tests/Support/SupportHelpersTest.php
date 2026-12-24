@@ -1592,6 +1592,139 @@ final class SupportHelpersTest extends TestCase
         $this->assertStringContainsString('APP_BACKTICK="foo`bar"', $contents);
     }
 
+    public function testWriteVariableEscapesQuotesDollarBackslashesAndControlCharacters(): void
+    {
+        $filesystem = new Filesystem;
+        $path = __DIR__.'/tmp/env-test-file';
+        $filesystem->put($path, 'APP_NAME=Laravel'.PHP_EOL);
+
+        Env::writeVariable('APP_BOTH_QUOTES', 'it\'s a "secret"', $path);
+        Env::writeVariable('APP_INTERPOLATION', 'prefix-${OTHER}-suffix', $path);
+        Env::writeVariable('APP_BACKSLASH', 'C:\path\to', $path);
+        Env::writeVariable('APP_LITERAL_ESCAPE', 'a\nb', $path);
+        Env::writeVariable('APP_CONTROL', "a\nb\tc\rd\ve\ff", $path);
+        Env::writeVariable('APP_TRAILING_BACKSLASH', 'foo\\', $path);
+
+        $this->assertSame(
+            implode(PHP_EOL, [
+                'APP_NAME=Laravel',
+                'APP_BOTH_QUOTES="it\'s a \\"secret\\""',
+                'APP_INTERPOLATION="prefix-\\${OTHER}-suffix"',
+                'APP_BACKSLASH="C:\\\\path\\\\to"',
+                'APP_LITERAL_ESCAPE="a\\\\nb"',
+                'APP_CONTROL="a\\nb\\tc\\rd\\ve\\ff"',
+                'APP_TRAILING_BACKSLASH="foo\\\\"',
+                '',
+            ]),
+            $filesystem->get($path)
+        );
+    }
+
+    public function testWriteVariableRecognisesExportAndSpacedDefinitions(): void
+    {
+        $filesystem = new Filesystem;
+        $path = __DIR__.'/tmp/env-test-file';
+
+        $filesystem->put($path, 'export APP_VIBE=odd'.PHP_EOL);
+        Env::writeVariable('APP_VIBE', 'chill', $path);
+        $this->assertSame('export APP_VIBE=odd'.PHP_EOL, $filesystem->get($path));
+
+        Env::writeVariable('APP_VIBE', 'chill', $path, true);
+        $this->assertSame('export APP_VIBE=chill'.PHP_EOL, $filesystem->get($path));
+
+        $filesystem->put($path, 'APP_VIBE = odd'.PHP_EOL);
+        Env::writeVariable('APP_VIBE', 'chill', $path, true);
+        $this->assertSame('APP_VIBE = chill'.PHP_EOL, $filesystem->get($path));
+
+        $filesystem->put($path, 'export APP_VIBE='.PHP_EOL);
+        Env::writeVariable('APP_VIBE', 'chill', $path);
+        $this->assertSame('export APP_VIBE=chill'.PHP_EOL, $filesystem->get($path));
+
+        $filesystem->put($path, 'APP_VIBE = '.PHP_EOL);
+        Env::writeVariable('APP_VIBE', 'chill', $path);
+        $this->assertSame('APP_VIBE = chill'.PHP_EOL, $filesystem->get($path));
+    }
+
+    public function testWriteVariableRemovesDuplicateDefinitions(): void
+    {
+        $filesystem = new Filesystem;
+        $path = __DIR__.'/tmp/env-test-file';
+
+        $filesystem->put($path, implode(PHP_EOL, [
+            'APP_VIBE=first',
+            'DB_CONNECTION=mysql',
+            'export APP_VIBE=second',
+            '',
+        ]));
+        Env::writeVariable('APP_VIBE', 'chill', $path, true);
+        $this->assertSame(
+            implode(PHP_EOL, [
+                'APP_VIBE=chill',
+                'DB_CONNECTION=mysql',
+                '',
+            ]),
+            $filesystem->get($path)
+        );
+
+        // Without overwriting, a non-empty duplicate is left untouched...
+        $filesystem->put($path, implode(PHP_EOL, [
+            'APP_VIBE=',
+            'APP_VIBE=odd',
+            '',
+        ]));
+        Env::writeVariable('APP_VIBE', 'chill', $path);
+        $this->assertSame(
+            implode(PHP_EOL, [
+                'APP_VIBE=',
+                'APP_VIBE=odd',
+                '',
+            ]),
+            $filesystem->get($path)
+        );
+    }
+
+    public function testWriteVariableIgnoresCommentsAndMultilineValues(): void
+    {
+        $filesystem = new Filesystem;
+        $path = __DIR__.'/tmp/env-test-file';
+
+        $filesystem->put($path, implode(PHP_EOL, [
+            '# APP_VIBE=odd',
+            'CERT="begin',
+            'APP_VIBE=inside',
+            'end"',
+            '',
+        ]));
+        Env::writeVariable('APP_VIBE', 'chill', $path);
+        $this->assertSame(
+            implode(PHP_EOL, [
+                '# APP_VIBE=odd',
+                'CERT="begin',
+                'APP_VIBE=inside',
+                'end"',
+                '',
+                'APP_VIBE=chill',
+            ]),
+            $filesystem->get($path)
+        );
+
+        $filesystem->put($path, implode(PHP_EOL, [
+            'APP_VIBE="line1',
+            'line2"',
+            'DB_CONNECTION=mysql',
+            '',
+        ]));
+        Env::writeVariable('APP_VIBE', 'chill', $path, true);
+        $this->assertSame(
+            implode(PHP_EOL, [
+                'APP_VIBE=chill',
+                'DB_CONNECTION=mysql',
+                '',
+            ]),
+            $filesystem->get($path)
+        );
+    }
+
     public function testWillThrowAnExceptionIfFileIsMissingWhenTryingToWriteVariables(): void
     {
         $this->expectExceptionObject(new RuntimeException('The file [missing-file] does not exist.'));
