@@ -16,6 +16,7 @@ use Symfony\Component\Process\Process;
 
 use function is_array;
 use function is_int;
+use function is_null;
 use function is_string;
 
 class PendingProcess
@@ -324,7 +325,7 @@ class PendingProcess
             $process->setIdleTimeout($this->idleTimeout);
         }
 
-        if ($this->input) {
+        if (! is_null($this->input)) {
             $process->setInput($this->input);
         }
 

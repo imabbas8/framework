@@ -881,6 +881,14 @@ final class ProcessTest extends TestCase
         $result = $factory->input('foobar')->run('cat');
 
         $this->assertSame('foobar', $result->output());
+
+        $result = $factory->input('0')->run('cat');
+
+        $this->assertSame('0', $result->output());
+
+        $result = $factory->input(0)->run('cat');
+
+        $this->assertSame('0', $result->output());
     }
 
     #[RequiresOperatingSystem('Linux|Darwin')]
